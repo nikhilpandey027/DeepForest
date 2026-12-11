@@ -293,6 +293,8 @@ def __shapefile_to_annotations__(
     full_image_path = os.path.join(gdf.root_dir, gdf.image_path.unique()[0])
     with rasterio.open(full_image_path) as src:
         raster_crs = src.crs
+        image_bounds = src.bounds
+        x_resolution, y_resolution = src.res
 
     if gdf.crs:
         # If epsg is 4326, then the buffer size is in degrees, not meters,
@@ -307,15 +309,17 @@ def __shapefile_to_annotations__(
         # Check matching the crs
         if not gdf.crs.to_string() == raster_crs.to_string():
             warnings.warn(
-                f"The shapefile crs {gdf.crs.to_string()} does not match the image crs {src.crs.to_string()}",
+                f"The shapefile crs {gdf.crs.to_string()} does not match the image crs {raster_crs.to_string()}",
                 UserWarning,
                 stacklevel=2,
             )
 
-        if src.crs is not None:
+        if raster_crs is not None:
             print(f"CRS of shapefile is {gdf.crs}")
             print(f"CRS of image is {raster_crs}")
-            gdf = geo_to_image_coordinates(gdf, src.bounds, src.res[0])
+            gdf = geo_to_image_coordinates(
+                gdf, image_bounds, x_resolution, image_y_resolution=y_resolution
+            )
 
     gdf = DeepForest_DataFrame(gdf)
     gdf.root_dir = os.path.dirname(full_image_path)
@@ -919,13 +923,16 @@ def crop_annotations_to_bounds(gdf, bounds):
     return gdf
 
 
-def geo_to_image_coordinates(gdf, image_bounds, image_resolution):
+def geo_to_image_coordinates(
+    gdf, image_bounds, image_resolution: float, *, image_y_resolution: float | None = None
+):
     """
     Convert from projected coordinates to image coordinates
     Args:
         gdf: a pandas type dataframe with columns: name, xmin, ymin, xmax, ymax. Name is the relative path to the root_dir arg.
         image_bounds: bounds of the image
-        image_resolution: resolution of the image
+        image_resolution: width of a pixel in projected units
+        image_y_resolution: height of a pixel in projected units. Defaults to image_resolution.
     Returns:
         gdf: a geopandas dataframe with the transformed to image origin. CRS is removed
     """
@@ -936,10 +943,12 @@ def geo_to_image_coordinates(gdf, image_bounds, image_resolution):
     transformed_gdf = gdf.copy(deep=True)
     # unpack image bounds
     left, bottom, right, top = image_bounds
+    if image_y_resolution is None:
+        image_y_resolution = image_resolution
 
     transformed_gdf.geometry = transformed_gdf.geometry.translate(xoff=-left, yoff=-top)
     transformed_gdf.geometry = transformed_gdf.geometry.scale(
-        xfact=1 / image_resolution, yfact=-1 / image_resolution, origin=(0, 0)
+        xfact=1 / image_resolution, yfact=-1 / image_y_resolution, origin=(0, 0)
     )
     transformed_gdf.crs = None
     transformed_gdf = DeepForest_DataFrame(transformed_gdf)

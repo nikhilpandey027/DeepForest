@@ -247,6 +247,34 @@ def test_read_file_boxes_projected(tmp_path):
     assert hasattr(shp, "root_dir")
 
 
+def test_read_file_boxes_with_nonsquare_pixels(tmp_path):
+    image_path = tmp_path / "image.tif"
+    crs = "EPSG:32617"
+    with rio.open(
+        image_path,
+        "w",
+        driver="GTiff",
+        width=10,
+        height=10,
+        count=3,
+        dtype="uint8",
+        crs=crs,
+        transform=rio.transform.from_origin(100, 200, 2, 3),
+    ) as src:
+        src.write(np.zeros((3, 10, 10), dtype=np.uint8))
+
+    shapefile = tmp_path / "annotations.shp"
+    gpd.GeoDataFrame(
+        {"image_path": [image_path.name], "label": ["Tree"]},
+        geometry=[geometry.box(102, 176, 108, 194)],
+        crs=crs,
+    ).to_file(shapefile)
+
+    annotations = utilities.read_file(shapefile, root_dir=tmp_path)
+
+    assert annotations.geometry.iloc[0].bounds == pytest.approx((1, 2, 4, 8))
+
+
 def test_read_file_points_csv(tmp_path):
     x = [10, 20]
     y = [20, 20]
